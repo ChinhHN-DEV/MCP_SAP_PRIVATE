@@ -19,28 +19,20 @@ _dll_registered = False
 
 
 def _register_sdk_dlls(nwrfc_home: str) -> None:
-    """Make the SAP NW RFC SDK shared libraries discoverable to pyrfc.
-
-    Windows: os.add_dll_directory (PATH is ignored for extension DLLs since
-    Python 3.8). macOS/Linux: prepend to the dynamic-loader search path — note
-    that DYLD_LIBRARY_PATH / LD_LIBRARY_PATH are read at process start, so on
-    those platforms the MCP server should also be launched with that env var set
-    (setup.sh registers it via `claude mcp add -e`); this is a best-effort
-    fallback."""
+    """On Windows, make the SAP NW RFC SDK DLLs discoverable to the pyrfc
+    extension module. Since Python 3.8 the loader ignores PATH for extension
+    DLLs, so os.add_dll_directory is required."""
     global _dll_registered
     if _dll_registered or not nwrfc_home:
         return
     lib = Path(nwrfc_home) / "lib"
-    if lib.is_dir():
-        if sys.platform == "win32":
-            try:
-                os.add_dll_directory(str(lib))
-            except (OSError, AttributeError):
-                pass
-            os.environ["PATH"] = str(lib) + os.pathsep + os.environ.get("PATH", "")
-        else:
-            var = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
-            os.environ[var] = str(lib) + os.pathsep + os.environ.get(var, "")
+    if sys.platform == "win32" and lib.is_dir():
+        try:
+            os.add_dll_directory(str(lib))
+        except (OSError, AttributeError):
+            pass
+        # Also prepend to PATH for good measure (helps dependent DLL lookup).
+        os.environ["PATH"] = str(lib) + os.pathsep + os.environ.get("PATH", "")
     _dll_registered = True
 
 

@@ -103,11 +103,10 @@ kernel admin) even with `SAP_ALLOW_WRITE=true`. Override the pattern list via
 
 ```
 MCP_SAP_PRIVATE/
-  bootstrap.bat / .sh        copy to a new machine: clones repo + runs setup
+  bootstrap.bat              copy to a new machine: clones repo + runs setup
   server.py                  MCP server entrypoint (FastMCP, stdio)
   test_connection.py         standalone connectivity check
-  setup.ps1 / setup.bat      Windows installer + MCP registration
-  setup.sh                   macOS / Linux installer + MCP registration
+  setup.ps1 / setup.bat      installer + MCP registration
   requirements.txt
   README.md
   .env / .env.example        base/shared settings (real .env is git-ignored)
@@ -165,11 +164,6 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 …or just **double-click `setup.bat`**.
 
-```bash
-# macOS / Linux
-./setup.sh
-```
-
 `setup.ps1` finds Python, installs `python-dotenv` + `mcp`, installs the
 matching `pyrfc` wheel (from `vendor/`, or downloads the right one), verifies
 the bundled SDK, creates `.env` from the template, and registers the `sap-rfc`
@@ -210,28 +204,15 @@ guards differ per system automatically.
 ### 1. SAP NW RFC SDK (prerequisite for pyrfc)
 `pyrfc` wraps the **SAP NetWeaver RFC SDK** (licensed; from the SAP Support
 Portal). This repo bundles the **Windows** SDK at `vendor/nwrfcsdk`, auto-detected
-and registered at runtime (via `os.add_dll_directory`). No PATH edits needed on
-Windows.
+and registered at runtime (via `os.add_dll_directory`). No PATH edits needed. To
+use a different SDK location, set `SAPNWRFC_HOME` — it takes precedence over the
+bundled copy.
 
-**macOS / Linux:** the committed SDK is Windows-only. Download the matching
-platform SDK ("SAP NW RFC SDK 7.50") from the SAP portal, unzip it, and either
-place it at `vendor/nwrfcsdk-darwin` (macOS) / `vendor/nwrfcsdk-linux` (Linux)
-so `lib/libsapnwrfc.dylib`/`.so` exists, or export `SAPNWRFC_HOME`. `setup.sh`
-detects it and registers the MCP server with the right `DYLD_LIBRARY_PATH` /
-`LD_LIBRARY_PATH`. To use a different location, `SAPNWRFC_HOME` wins.
-
-#### OS runtime prerequisites for the SDK (SAP Note 2573790)
-The NW RFC SDK shared library needs a C/C++ runtime present on the machine —
-without it, `import pyrfc` fails with a cryptic load error:
-- **Windows:** Microsoft Visual C++ 2015-2022 Redistributable **x64**
-  (`vcruntime140.dll`). Install from Microsoft if missing.
-- **Linux:** C++ Runtime 6.0 (`libstdc++.so.6`, usually preinstalled) and the
-  **uuidd** daemon installed + running (SAP Notes 1021236 / 1391070).
-- **macOS:** no extra runtime normally required.
-
-`setup.ps1` / `setup.sh` warn if the runtime looks missing. Patch level of an
-installed SDK: `findstr Patch sapnwrfc.dll` (Windows) /
-`strings libsapnwrfc.so | grep Patch` (Unix).
+#### OS runtime prerequisite for the SDK (SAP Note 2573790)
+The NW RFC SDK DLL needs the **Microsoft Visual C++ 2015-2022 Redistributable
+x64** (`vcruntime140.dll`) present — without it, `import pyrfc` fails with a
+cryptic load error. `setup.ps1` warns and links the installer if it is missing.
+Patch level of an installed SDK: `findstr Patch sapnwrfc.dll`.
 
 ### 2. Install Python dependencies
 `pyrfc` has no PyPI wheel for recent Python, so a matching prebuilt wheel is
