@@ -1,0 +1,18 @@
+# Normalize text line endings in the repo (checked out native on each OS).
+* text=auto
+
+# Windows scripts must stay CRLF so they run correctly.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Source kept LF.
+*.py  text eol=lf
+*.abap text eol=lf
+*.md  text eol=lf
+
+# Binary artifacts — never touch line endings / never diff.
+*.whl binary
+*.dll binary
+*.lib binary
+*.pdb binary
+*.so  binary

@@ -1,0 +1,21 @@
+# secrets — NEVER commit these (credentials)
+.env
+profiles/*.env
+!profiles/*.env.example
+
+# machine-local Claude Code settings (absolute paths, personal permissions)
+.claude/settings.local.json
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# pyrfc runtime trace log
+*.log
+dev_rfc.log
+
+# SAP SDK archive (extracted copy IS committed for clone-and-go on a PRIVATE
+# repo; the zip is redundant). vendor/nwrfcsdk/ + the pyrfc wheel ARE committed.
+vendor/*.zip
