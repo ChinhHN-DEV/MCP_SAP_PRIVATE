@@ -103,10 +103,11 @@ kernel admin) even with `SAP_ALLOW_WRITE=true`. Override the pattern list via
 
 ```
 MCP_SAP_PRIVATE/
-  bootstrap.bat              copy to a new machine: clones repo + runs setup
+  bootstrap.bat / .sh        copy to a new machine: clones repo + runs setup
   server.py                  MCP server entrypoint (FastMCP, stdio)
   test_connection.py         standalone connectivity check
-  setup.ps1 / setup.bat      one-shot installer + MCP registration
+  setup.ps1 / setup.bat      Windows installer + MCP registration
+  setup.sh                   macOS / Linux installer + MCP registration
   requirements.txt
   README.md
   .env / .env.example        base/shared settings (real .env is git-ignored)
@@ -159,10 +160,15 @@ copy profiles\ds4.env.example profiles\ds4.env   # then edit, re-run setup.ps1
 Copy the whole folder over, then from inside it run **one** of:
 
 ```powershell
-# PowerShell
+# Windows (PowerShell)
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 …or just **double-click `setup.bat`**.
+
+```bash
+# macOS / Linux
+./setup.sh
+```
 
 `setup.ps1` finds Python, installs `python-dotenv` + `mcp`, installs the
 matching `pyrfc` wheel (from `vendor/`, or downloads the right one), verifies
@@ -203,10 +209,16 @@ guards differ per system automatically.
 
 ### 1. SAP NW RFC SDK (prerequisite for pyrfc)
 `pyrfc` wraps the **SAP NetWeaver RFC SDK** (licensed; from the SAP Support
-Portal). This repo already contains an unzipped copy at `vendor/nwrfcsdk`, and
-the bridge **auto-detects it** and registers its DLLs at runtime (via
-`os.add_dll_directory` on Windows). No PATH edits needed. To use a different SDK
-location, set `SAPNWRFC_HOME` — it takes precedence over the bundled copy.
+Portal). This repo bundles the **Windows** SDK at `vendor/nwrfcsdk`, auto-detected
+and registered at runtime (via `os.add_dll_directory`). No PATH edits needed on
+Windows.
+
+**macOS / Linux:** the committed SDK is Windows-only. Download the matching
+platform SDK ("SAP NW RFC SDK 7.50") from the SAP portal, unzip it, and either
+place it at `vendor/nwrfcsdk-darwin` (macOS) / `vendor/nwrfcsdk-linux` (Linux)
+so `lib/libsapnwrfc.dylib`/`.so` exists, or export `SAPNWRFC_HOME`. `setup.sh`
+detects it and registers the MCP server with the right `DYLD_LIBRARY_PATH` /
+`LD_LIBRARY_PATH`. To use a different location, `SAPNWRFC_HOME` wins.
 
 ### 2. Install Python dependencies
 `pyrfc` has no PyPI wheel for recent Python, so a matching prebuilt wheel is

@@ -5,10 +5,11 @@
 *.bat text eol=crlf
 *.ps1 text eol=crlf
 
-# Source kept LF.
+# Source + shell scripts kept LF (shell scripts break with CRLF).
 *.py  text eol=lf
 *.abap text eol=lf
 *.md  text eol=lf
+*.sh  text eol=lf
 
 # Binary artifacts — never touch line endings / never diff.
 *.whl binary

@@ -49,22 +49,41 @@ load_dotenv()  # also honour a .env in the current working dir, if any
 if _PROFILE_FILE and _PROFILE_FILE.is_file():
     load_dotenv(_PROFILE_FILE, override=True)
 
-# Bundled SDK shipped alongside this project (used if no env var overrides it).
-_BUNDLED_SDK = _PROJECT_ROOT / "vendor" / "nwrfcsdk"
+_VENDOR = _PROJECT_ROOT / "vendor"
 
 
 def _clean(value: str | None) -> str:
     return (value or "").strip()
 
 
+def _sdk_lib_name() -> str:
+    """Platform-specific SAP NW RFC SDK library file inside <home>/lib."""
+    if sys.platform == "win32":
+        return "sapnwrfc.dll"
+    if sys.platform == "darwin":
+        return "libsapnwrfc.dylib"
+    return "libsapnwrfc.so"
+
+
+def _is_valid_sdk(path: Path) -> bool:
+    return (path / "lib" / _sdk_lib_name()).is_file()
+
+
 def resolve_nwrfc_home() -> str:
-    """Locate the SAP NW RFC SDK: env override first, then the bundled copy."""
+    """Locate a SAP NW RFC SDK *for the current platform*.
+
+    The committed vendor/nwrfcsdk is the Windows SDK; macOS/Linux need their own
+    (from the SAP portal). Search order: env override, then platform-specific
+    bundled dirs, then the generic vendor/nwrfcsdk if it matches this platform.
+    """
     for env_key in ("SAPNWRFC_HOME", "SAP_NWRFC_HOME"):
         val = _clean(os.getenv(env_key))
         if val:
             return val
-    if _BUNDLED_SDK.is_dir():
-        return str(_BUNDLED_SDK)
+    plat = {"win32": "win", "darwin": "darwin"}.get(sys.platform, "linux")
+    for cand in (_VENDOR / f"nwrfcsdk-{plat}", _VENDOR / "nwrfcsdk"):
+        if _is_valid_sdk(cand):
+            return str(cand)
     return ""
 
 
