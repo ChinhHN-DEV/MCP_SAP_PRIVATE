@@ -14,7 +14,7 @@ REM  EDIT the REPO line below to your private git URL before first use.
 REM ===========================================================================
 setlocal
 
-set "REPO=https://github.com/YOUR-ORG/MCP_SAP_PRIVATE.git"
+set "REPO=https://github.com/ChinhHN-DEV/MCP_SAP_PRIVATE.git"
 set "DIR=%USERPROFILE%\MCP_SAP_PRIVATE"
 
 if not "%~1"=="" set "REPO=%~1"

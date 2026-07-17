@@ -137,7 +137,7 @@ without any SAP-portal download. Secrets are **not** committed — `.env` and
 git init
 git add .
 git commit -m "SAP MCP-RFC bridge"
-git remote add origin https://github.com/YOUR-ORG/MCP_SAP_PRIVATE.git
+git remote add origin https://github.com/ChinhHN-DEV/MCP_SAP_PRIVATE.git
 git push -u origin main
 ```
 > The commit includes the ~60 MB SDK. Keep the remote **private** — the SDK is
