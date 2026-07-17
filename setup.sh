@@ -97,6 +97,15 @@ if [ -z "$SDK_HOME" ]; then
 fi
 if [ -n "$SDK_HOME" ] && [ -f "$SDK_HOME/lib/$SDK_LIB" ]; then
   echo "SDK found: $SDK_HOME"
+  # SAP Note 2573790: Linux needs libstdc++.so.6 + the uuidd daemon.
+  if [ "$OS" = linux ]; then
+    if ! { ldconfig -p 2>/dev/null | grep -q 'libstdc++\.so\.6'; }; then
+      echo "[WARN] libstdc++.so.6 not found - install your distro's C++ runtime" >&2
+      echo "       (SAP Note 1021236) or pyrfc will fail to load the SDK." >&2
+    fi
+    command -v uuidd >/dev/null 2>&1 || \
+      echo "[WARN] uuidd daemon not found - install & enable it (SAP Note 1391070)." >&2
+  fi
 else
   SDK_HOME=""
   echo "[WARN] No $OS SAP NW RFC SDK found (needs lib/$SDK_LIB)." >&2

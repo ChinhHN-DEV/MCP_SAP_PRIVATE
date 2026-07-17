@@ -98,6 +98,12 @@ if (Test-Path $SdkLib) {
     Write-Host "[WARN] SDK not found at vendor\nwrfcsdk\lib." -ForegroundColor Yellow
     Write-Host "       Set SAPNWRFC_HOME to your SDK, or restore the bundled folder." -ForegroundColor Yellow
 }
+# SAP Note 2573790: the SDK needs the MS Visual C++ 2015-2022 x64 runtime.
+if (-not (Test-Path "$env:SystemRoot\System32\vcruntime140.dll")) {
+    Write-Host "[WARN] Microsoft Visual C++ 2015-2022 Redistributable (x64) not" -ForegroundColor Yellow
+    Write-Host "       detected - pyrfc will fail to load the SDK. Install it from" -ForegroundColor Yellow
+    Write-Host "       https://aka.ms/vs/17/release/vc_redist.x64.exe" -ForegroundColor Yellow
+}
 
 # --- 5. .env ----------------------------------------------------------------
 Write-Host "`n[4/5] Configuring .env ..." -ForegroundColor Cyan

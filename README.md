@@ -220,6 +220,19 @@ so `lib/libsapnwrfc.dylib`/`.so` exists, or export `SAPNWRFC_HOME`. `setup.sh`
 detects it and registers the MCP server with the right `DYLD_LIBRARY_PATH` /
 `LD_LIBRARY_PATH`. To use a different location, `SAPNWRFC_HOME` wins.
 
+#### OS runtime prerequisites for the SDK (SAP Note 2573790)
+The NW RFC SDK shared library needs a C/C++ runtime present on the machine —
+without it, `import pyrfc` fails with a cryptic load error:
+- **Windows:** Microsoft Visual C++ 2015-2022 Redistributable **x64**
+  (`vcruntime140.dll`). Install from Microsoft if missing.
+- **Linux:** C++ Runtime 6.0 (`libstdc++.so.6`, usually preinstalled) and the
+  **uuidd** daemon installed + running (SAP Notes 1021236 / 1391070).
+- **macOS:** no extra runtime normally required.
+
+`setup.ps1` / `setup.sh` warn if the runtime looks missing. Patch level of an
+installed SDK: `findstr Patch sapnwrfc.dll` (Windows) /
+`strings libsapnwrfc.so | grep Patch` (Unix).
+
 ### 2. Install Python dependencies
 `pyrfc` has no PyPI wheel for recent Python, so a matching prebuilt wheel is
 vendored in `vendor/`:
