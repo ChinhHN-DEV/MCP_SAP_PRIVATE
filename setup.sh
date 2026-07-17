@@ -21,9 +21,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
 case "$(uname -s)" in
-  Darwin) OS=darwin; DYLD_VAR=DYLD_LIBRARY_PATH; SDK_LIB=libsapnwrfc.dylib ;;
-  *)      OS=linux;  DYLD_VAR=LD_LIBRARY_PATH;   SDK_LIB=libsapnwrfc.so ;;
+  Darwin) OS=darwin; DYLD_VAR=DYLD_LIBRARY_PATH; SDK_LIB=libsapnwrfc.dylib; WHEEL_PLAT=macosx ;;
+  *)      OS=linux;  DYLD_VAR=LD_LIBRARY_PATH;   SDK_LIB=libsapnwrfc.so;    WHEEL_PLAT=linux ;;
 esac
+PYRFC_VER=3.3.1
 
 echo "=== SAP MCP-RFC bridge setup ($OS) ==="
 echo "Project folder: $ROOT"
@@ -56,17 +57,32 @@ echo "[2/5] Installing pyrfc ..."
 if "$PYEXE" -c 'import pyrfc' >/dev/null 2>&1; then
   echo "pyrfc already installed - skipping."
 else
-  # match a vendored wheel for this python + arch (macOS: macosx_*_<arch>)
-  WHEEL="$(ls vendor/pyrfc-*-"$PYTAG"-*"$ARCH"*.whl 2>/dev/null | head -n1 || true)"
-  if [ -n "$WHEEL" ]; then
+  # 1) use a vendored wheel matching this python + platform + arch, if present
+  WHEEL="$(ls vendor/pyrfc-*-"$PYTAG"-*"$WHEEL_PLAT"*"$ARCH"*.whl 2>/dev/null | head -n1 || true)"
+  # 2) otherwise auto-download the right wheel from the GitHub release. macOS
+  #    wheel names embed a macOS version (e.g. macosx_14_0_arm64) that can't be
+  #    guessed, so ask the release API for the exact asset URL.
+  if [ -z "$WHEEL" ] && command -v curl >/dev/null 2>&1; then
+    echo "Looking up a pyrfc wheel for $PYTAG/$WHEEL_PLAT/$ARCH ..."
+    API="https://api.github.com/repos/SAP-archive/PyRFC/releases/tags/v${PYRFC_VER}"
+    URL="$(curl -fsSL "$API" 2>/dev/null \
+           | grep -oE 'https://[^"]+\.whl' \
+           | grep -E "pyrfc-${PYRFC_VER}-${PYTAG}-${PYTAG}-${WHEEL_PLAT}[^\"]*${ARCH}\.whl" \
+           | head -n1 || true)"
+    if [ -n "$URL" ]; then
+      WHEEL="vendor/$(basename "$URL")"
+      echo "Downloading $(basename "$URL") ..."
+      curl -fsSL "$URL" -o "$WHEEL" || { echo "[WARN] download failed" >&2; WHEEL=""; }
+    fi
+  fi
+  if [ -n "$WHEEL" ] && [ -f "$WHEEL" ]; then
     echo "Installing $WHEEL"
     "$PYEXE" -m pip install --disable-pip-version-check --quiet "$WHEEL"
   else
-    echo "[WARN] No matching pyrfc wheel in vendor/ for $PYTAG/$ARCH." >&2
-    echo "       Download it from the SAP-archive/PyRFC GitHub releases:" >&2
-    echo "         https://github.com/SAP-archive/PyRFC/releases" >&2
-    echo "       e.g. pyrfc-3.3.1-$PYTAG-$PYTAG-macosx_14_0_$ARCH.whl" >&2
-    echo "       put it in vendor/ and re-run setup.sh." >&2
+    echo "[WARN] No pyrfc wheel found/downloadable for $PYTAG/$WHEEL_PLAT/$ARCH." >&2
+    echo "       Browse https://github.com/SAP-archive/PyRFC/releases and put a" >&2
+    echo "       matching .whl in vendor/, then re-run setup.sh." >&2
+    echo "       (note: pyrfc $PYRFC_VER ships macOS wheels for arm64 only.)" >&2
   fi
 fi
 
