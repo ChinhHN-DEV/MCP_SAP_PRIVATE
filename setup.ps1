@@ -20,6 +20,7 @@
 
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
+$Mcp  = Join-Path $Root "mcp"   # the MCP server lives here
 Write-Host "=== SAP MCP-RFC bridge setup ===" -ForegroundColor Cyan
 Write-Host "Project folder: $Root"
 
@@ -68,7 +69,7 @@ if ($LASTEXITCODE -eq 0) {
 } else {
     $PyrfcVer = "3.3.1"
     $Wheel = "pyrfc-$PyrfcVer-$PyTag-$PyTag-$Arch.whl"
-    $VendorDir = Join-Path $Root "vendor"
+    $VendorDir = Join-Path $Mcp "vendor"
     $WheelPath = Join-Path $VendorDir $Wheel
     if (-not (Test-Path $WheelPath)) {
         Write-Host "No matching wheel in vendor/ ($Wheel). Trying to download ..." -ForegroundColor Yellow
@@ -91,7 +92,7 @@ if ($LASTEXITCODE -eq 0) {
 
 # --- 4. SAP NW RFC SDK check ------------------------------------------------
 Write-Host "`n[3/5] Checking bundled SAP NW RFC SDK ..." -ForegroundColor Cyan
-$SdkLib = Join-Path $Root "vendor\nwrfcsdk\lib\sapnwrfc.dll"
+$SdkLib = Join-Path $Mcp "vendor\nwrfcsdk\lib\sapnwrfc.dll"
 if (Test-Path $SdkLib) {
     Write-Host "SDK found (auto-detected at runtime)." -ForegroundColor Green
 } else {
@@ -107,8 +108,8 @@ if (-not (Test-Path "$env:SystemRoot\System32\vcruntime140.dll")) {
 
 # --- 5. .env ----------------------------------------------------------------
 Write-Host "`n[4/5] Configuring .env ..." -ForegroundColor Cyan
-$EnvFile = Join-Path $Root ".env"
-$EnvExample = Join-Path $Root ".env.example"
+$EnvFile = Join-Path $Mcp ".env"
+$EnvExample = Join-Path $Mcp ".env.example"
 if (Test-Path $EnvFile) {
     Write-Host ".env already exists - left untouched." -ForegroundColor Green
 } elseif (Test-Path $EnvExample) {
@@ -122,8 +123,8 @@ if (Test-Path $EnvFile) {
 # Multi-system: one MCP server "sap-<name>" per profiles\<name>.env file.
 # Single-system fallback: one server "sap-rfc" from the base .env.
 Write-Host "`n[5/5] Registering MCP server(s) with Claude Code ..." -ForegroundColor Cyan
-$ServerPath = Join-Path $Root "server.py"
-$ProfilesDir = Join-Path $Root "profiles"
+$ServerPath = Join-Path $Mcp "server.py"
+$ProfilesDir = Join-Path $Mcp "profiles"
 $Profiles = @()
 if (Test-Path $ProfilesDir) {
     $Profiles = @(Get-ChildItem -Path $ProfilesDir -Filter *.env -File |
@@ -176,11 +177,11 @@ if ($multiSystem) {
     $configOk = ($pending.Count -eq 0)
     $configText = if ($configOk) { "All profiles filled in" }
                   else { "Fill in profiles: $($pending -join ', ')" }
-    $testHint = "`"$PyExe`" test_connection.py --profile <name>"
+    $testHint = "`"$PyExe`" mcp\test_connection.py --profile <name>"
 } else {
     $configOk = Test-Configured $EnvFile
     $configText = "Edit .env - SAP_USER / SAP_PASSWD / SAP_CLIENT / SAP_ASHOST / SAP_SAPROUTER"
-    $testHint = "`"$PyExe`" test_connection.py"
+    $testHint = "`"$PyExe`" mcp\test_connection.py"
 }
 $mcpRegistered = ($Script:RegisteredServers.Count -gt 0)
 $serverList = if ($mcpRegistered) { $Script:RegisteredServers -join ", " } else { "none" }

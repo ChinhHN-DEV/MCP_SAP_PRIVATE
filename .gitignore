@@ -1,7 +1,7 @@
 # secrets — NEVER commit these (credentials)
 .env
-profiles/*.env
-!profiles/*.env.example
+mcp/profiles/*.env
+!mcp/profiles/*.env.example
 
 # machine-local Claude Code settings (absolute paths, personal permissions)
 .claude/settings.local.json
@@ -17,5 +17,5 @@ venv/
 dev_rfc.log
 
 # SAP SDK archive (extracted copy IS committed for clone-and-go on a PRIVATE
-# repo; the zip is redundant). vendor/nwrfcsdk/ + the pyrfc wheel ARE committed.
-vendor/*.zip
+# repo; the zip is redundant). mcp/vendor/nwrfcsdk/ + the wheel ARE committed.
+mcp/vendor/*.zip

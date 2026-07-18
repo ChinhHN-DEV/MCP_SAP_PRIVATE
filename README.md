@@ -104,33 +104,34 @@ kernel admin) even with `SAP_ALLOW_WRITE=true`. Override the pattern list via
 ```
 MCP_SAP_PRIVATE/
   bootstrap.bat              copy to a new machine: clones repo + runs setup
-  server.py                  MCP server entrypoint (FastMCP, stdio)
-  test_connection.py         standalone connectivity check
   setup.ps1 / setup.bat      installer + MCP registration
-  requirements.txt
   README.md
-  .env / .env.example        base/shared settings (real .env is git-ignored)
-  profiles/                  one <name>.env per SAP system (multi-system)
-    ds4.env.example          per-system profile template
-  sap/                       Python package (the bridge)
-    config.py                .env -> pyrfc params, SAProuter, SDK discovery
-    connection.py            pyrfc wrapper, reconnect, DLL registration
-    tools.py                 FM wrappers behind each MCP tool
+  mcp/                       the MCP server (everything it needs to run)
+    server.py                MCP server entrypoint (FastMCP, stdio)
+    test_connection.py       standalone connectivity check
+    requirements.txt
+    .env / .env.example      base/shared settings (real .env is git-ignored)
+    profiles/                one <name>.env per SAP system (multi-system)
+      ds4.env.example        per-system profile template
+    sap/                     Python package (the bridge)
+      config.py              .env -> pyrfc params, SAProuter, SDK discovery
+      connection.py          pyrfc wrapper, reconnect, DLL registration
+      tools.py               FM wrappers behind each MCP tool
+    vendor/                  third-party / licensed binaries
+      nwrfcsdk/              SAP NW RFC SDK (bundled, auto-detected)
+      pyrfc-3.3.1-*.whl      prebuilt pyrfc wheel (offline install)
   abap/                      ABAP to install on the SAP system (reusable)
     README.md                install guide + FM interfaces
     zmcp_adt_dispatch.abap   ZMCP_ADT_DISPATCH (screens, syntax, activate, …)
     zmcp_adt_textpool.abap   ZMCP_ADT_TEXTPOOL (text elements)
-  vendor/                    third-party / licensed binaries
-    nwrfcsdk/                SAP NW RFC SDK (bundled, auto-detected)
-    pyrfc-3.3.1-*.whl        prebuilt pyrfc wheel (offline install)
 ```
 
 ## Deploy via git (clone-and-go)
 
 This repo is meant for a **private** git remote: the SAP NW RFC SDK
-(`vendor/nwrfcsdk`) and the pyrfc wheel are committed, so a fresh clone runs
+(`mcp/vendor/nwrfcsdk`) and the pyrfc wheel are committed, so a fresh clone runs
 without any SAP-portal download. Secrets are **not** committed — `.env` and
-`profiles/*.env` are git-ignored; each machine fills them in locally.
+`mcp/profiles/*.env` are git-ignored; each machine fills them in locally.
 
 ### First push (once, from this folder)
 ```powershell
@@ -149,9 +150,9 @@ machine, and run it (or `bootstrap.bat <git-url>`). It clones the repo and runs
 `setup.ps1`. Afterwards, create your connection config:
 ```powershell
 # single system:
-copy .env.example .env            # then edit
+copy mcp\.env.example mcp\.env            # then edit
 # or multi-system:
-copy profiles\ds4.env.example profiles\ds4.env   # then edit, re-run setup.ps1
+copy mcp\profiles\ds4.env.example mcp\profiles\ds4.env   # then edit, re-run setup.ps1
 ```
 
 ## Quick install on a new machine
@@ -169,7 +170,7 @@ matching `pyrfc` wheel (from `vendor/`, or downloads the right one), verifies
 the bundled SDK, creates `.env` from the template, and registers the `sap-rfc`
 MCP server with Claude Code using this folder's current absolute path — so it
 works no matter where the folder was moved to. Afterwards just edit `.env` and
-run `python test_connection.py`. The manual steps below are the same thing by
+run `python mcp\test_connection.py`. The manual steps below are the same thing by
 hand.
 
 ## Multiple SAP systems
@@ -178,7 +179,7 @@ Run one MCP server per system, each selected by a **profile** file. Claude Code
 then sees separate, namespaced tool sets (`mcp__sap-ds4__…`, `mcp__sap-qa4__…`)
 and picks the right system by server name.
 
-1. Put per-system logon in `profiles/<name>.env` (copy `profiles/ds4.env.example`):
+1. Put per-system logon in `mcp/profiles/<name>.env` (copy `mcp/profiles/ds4.env.example`):
    ```
    profiles/ds4.env      # DEV, SAP_ALLOW_WRITE=true
    profiles/qa4.env      # QA,  read-only
@@ -191,7 +192,7 @@ and picks the right system by server name.
    (falls back to a single `sap-rfc` from `.env` when no profiles exist).
 3. Test a specific system:
    ```powershell
-   python test_connection.py --profile qa4
+   python mcp\test_connection.py --profile qa4
    ```
 
 Profile selection precedence: `--env-file <path>` > `--profile <name>` >
@@ -203,7 +204,7 @@ guards differ per system automatically.
 
 ### 1. SAP NW RFC SDK (prerequisite for pyrfc)
 `pyrfc` wraps the **SAP NetWeaver RFC SDK** (licensed; from the SAP Support
-Portal). This repo bundles the **Windows** SDK at `vendor/nwrfcsdk`, auto-detected
+Portal). This repo bundles the **Windows** SDK at `mcp/vendor/nwrfcsdk`, auto-detected
 and registered at runtime (via `os.add_dll_directory`). No PATH edits needed. To
 use a different SDK location, set `SAPNWRFC_HOME` — it takes precedence over the
 bundled copy.
@@ -216,10 +217,10 @@ Patch level of an installed SDK: `findstr Patch sapnwrfc.dll`.
 
 ### 2. Install Python dependencies
 `pyrfc` has no PyPI wheel for recent Python, so a matching prebuilt wheel is
-vendored in `vendor/`:
+vendored in `mcp/vendor/`:
 ```powershell
 python -m pip install python-dotenv mcp
-python -m pip install vendor/pyrfc-3.3.1-cp312-cp312-win_amd64.whl
+python -m pip install mcp/vendor/pyrfc-3.3.1-cp312-cp312-win_amd64.whl
 ```
 The wheel is `cp312 / win_amd64` (Python 3.12, Windows 64-bit) from the
 `SAP-archive/PyRFC` GitHub releases. For a different Python version, fetch the
@@ -227,7 +228,7 @@ matching wheel from there.
 
 ### 3. Configure the connection
 ```powershell
-Copy-Item .env.example .env
+Copy-Item mcp\.env.example mcp\.env
 # then edit .env
 ```
 SAProuter example — either put the full route in `SAP_ASHOST`:
@@ -244,12 +245,12 @@ SAP_SAPROUTER=/H/saprouter.example.com/S/3299
 
 ### 4. Test connectivity (no MCP needed)
 ```powershell
-python test_connection.py
+python mcp\test_connection.py
 ```
 
 ### 5. Register the server with Claude Code
 ```powershell
-claude mcp add sap-rfc -- python "c:\Users\Administrator\Desktop\MCP_SAP_PRIVATE\server.py"
+claude mcp add sap-rfc -- python "c:\Users\Administrator\Desktop\MCP_SAP_PRIVATE\mcp\server.py"
 ```
 Or add to your MCP client config:
 ```json
@@ -257,7 +258,7 @@ Or add to your MCP client config:
   "mcpServers": {
     "sap-rfc": {
       "command": "python",
-      "args": ["c:\\Users\\Administrator\\Desktop\\MCP_SAP_PRIVATE\\server.py"]
+      "args": ["c:\\Users\\Administrator\\Desktop\\MCP_SAP_PRIVATE\\mcp\\server.py"]
     }
   }
 }
