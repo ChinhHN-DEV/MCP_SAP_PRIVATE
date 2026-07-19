@@ -264,5 +264,46 @@ def sap_run_rfc(function_name: str, params: dict | None = None) -> dict:
     return _safe(tools.run_rfc, function_name, params)
 
 
+@mcp.tool()
+def sap_write_ddic(
+    kind: str,
+    name: str,
+    payload: dict,
+    devclass: str = "",
+    transport: str = "",
+    update: bool = False,
+) -> dict:
+    """Create or update a DDIC object (staged INACTIVE) via the user-installed
+    ZMCP_ADT_DDIC_* FMs. Disabled unless SAP_ALLOW_WRITE=true.
+
+    Args:
+        kind: TABL (tables/structures), DTEL (data element), DOMA (domain).
+        name: Object name (Z/Y namespace).
+        payload: DDIC content, uppercase field names:
+            TABL {"dd02v": {...}, "dd03p": [...]} (structure: TABCLASS=INTTAB),
+            DTEL {"dd04v": {...}}, DOMA {"dd01v": {...}, "dd07v": [...]}.
+        devclass: Target package; empty/$TMP = local object.
+        transport: Transport request for non-$TMP packages.
+        update: False to create, True to update an existing object.
+
+    Activate afterwards with sap_activate_ddic.
+    """
+    return _safe(tools.ddic_write, kind, name, payload, devclass, transport, update)
+
+
+@mcp.tool()
+def sap_delete_ddic(kind: str, name: str, transport: str = "") -> dict:
+    """Delete a DDIC object (TABL/DTEL/DOMA). Disabled unless
+    SAP_ALLOW_WRITE=true. Deletion is destructive - confirm before use."""
+    return _safe(tools.ddic_delete, kind, name, transport)
+
+
+@mcp.tool()
+def sap_activate_ddic(kind: str, name: str) -> dict:
+    """Activate an inactive DDIC object staged by sap_write_ddic
+    (TABL/DTEL/DOMA). Disabled unless SAP_ALLOW_WRITE=true."""
+    return _safe(tools.ddic_activate, kind, name)
+
+
 if __name__ == "__main__":
     mcp.run()  # stdio transport

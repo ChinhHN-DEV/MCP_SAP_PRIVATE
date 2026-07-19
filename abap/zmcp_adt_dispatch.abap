@@ -664,7 +664,7 @@ FORM read_ddls USING iv_params TYPE string
 ENDFORM.
 
 *  NOTE: Text elements are handled by the dedicated FM ZMCP_ADT_TEXTPOOL
-*  (actions READ / WRITE / WRITE_INACTIVE) — just flag it Remote-Enabled in
+*  (actions READ / WRITE / WRITE_INACTIVE) - just flag it Remote-Enabled in
 *  SE37. The bridge calls it directly, so no textpool FORM is needed here.
 
 *&---------------------------------------------------------------------*
@@ -733,14 +733,20 @@ FORM run_unit_tests USING iv_params TYPE string
 ENDFORM.
 
 *&---------------------------------------------------------------------*
-*& FORM ATC_CHECK   (read-only: runs ATC, changes nothing)
+*& FORM ATC_CHECK   (read-only: runs checks, changes nothing durable)
 *&  params: { "object_type": "CLAS", "object_name": "ZCL_FOO",
 *&            "variant": "DEFAULT" }
-*&  result: { "findings":[ {"code":..,"text":..,"priority":..} ],
-*&            "finding_count": n }
+*&  result: { "findings":[ {"objtype":..,"objname":..,"test":..,
+*&                          "code":..,"kind":"E|W|N","line":..,"text":..} ],
+*&            "finding_count": n, "variant": "..." }
 *&
-*&  NOTE: ATC programmatic APIs vary by release. This uses CL_SATC_API_FACTORY.
-*&  Adjust in SE24 if your release differs. [Unverified on your system]
+*&  Implementation: Code Inspector engine (CL_CI_*) - the same check
+*&  engine ATC runs on, with a release-stable API (pattern proven by
+*&  abapGit's code inspector integration). "variant" is an SCI GLOBAL
+*&  check variant (SCI > Goto > Check Variants); DEFAULT normally exists.
+*&  A transient inspection is created, run locally, read, then deleted.
+*&  [Unverified on DS4 - syntax-check on paste; if CL_CI_* signatures
+*&  differ on your release, adjust per SE24.]
 *&---------------------------------------------------------------------*
 FORM atc_check USING iv_params TYPE string
                CHANGING ev_subrc TYPE i
@@ -753,14 +759,147 @@ FORM atc_check USING iv_params TYPE string
           variant     TYPE string,
         END OF ls_in.
 
+  DATA: lt_objs      TYPE scit_objs,
+        ls_obj       TYPE scir_objs,
+        lo_set       TYPE REF TO cl_ci_objectset,
+        lo_variant   TYPE REF TO cl_ci_checkvariant,
+        lo_insp      TYPE REF TO cl_ci_inspection,
+        lt_list      TYPE scit_alvlist,
+        lv_run_name  TYPE sci_insp,
+        lv_variant   TYPE sci_chkv.
+
+  TYPES: BEGIN OF ty_finding,
+           objtype TYPE string,
+           objname TYPE string,
+           test    TYPE string,
+           code    TYPE string,
+           kind    TYPE string,
+           line    TYPE i,
+           text    TYPE string,
+         END OF ty_finding.
+  DATA: lt_findings TYPE STANDARD TABLE OF ty_finding WITH DEFAULT KEY,
+        ls_finding  TYPE ty_finding.
+
+  DATA: BEGIN OF ls_out,
+          findings      LIKE lt_findings,
+          finding_count TYPE i,
+          variant       TYPE string,
+        END OF ls_out.
+
   /ui2/cl_json=>deserialize( EXPORTING json = iv_params CHANGING data = ls_in ).
 
-  " ATC programmatic run is release-specific; implement with CL_SATC_API_FACTORY
-  " (create_run_config -> run -> read findings) or trigger SATC transaction API.
-  " Left as a clearly-marked stub so the dispatcher still activates; fill in the
-  " run logic for your release. Returns an explicit not-implemented signal.
-  ev_subrc   = 1.
-  ev_message = 'ATC_CHECK not yet implemented for this release - fill in FORM atc_check'.
-  ev_result  = '{"findings":[],"finding_count":0,"implemented":false}'.
+  IF ls_in-object_name IS INITIAL OR ls_in-object_type IS INITIAL.
+    ev_subrc   = 4.
+    ev_message = 'object_type and object_name are required'.
+    RETURN.
+  ENDIF.
+
+  lv_variant = ls_in-variant.
+  IF lv_variant IS INITIAL.
+    lv_variant = 'DEFAULT'.
+  ENDIF.
+  lv_variant = to_upper( lv_variant ).
+
+  " 1. object set (transient, from the single requested object)
+  ls_obj-objtype = to_upper( ls_in-object_type ).
+  ls_obj-objname = to_upper( ls_in-object_name ).
+  APPEND ls_obj TO lt_objs.
+
+  cl_ci_objectset=>save_from_list(
+    EXPORTING p_objects = lt_objs
+    RECEIVING p_ref     = lo_set ).
+
+  " 2. global check variant
+  cl_ci_checkvariant=>get_ref(
+    EXPORTING
+      p_user          = ''
+      p_name          = lv_variant
+    RECEIVING
+      p_ref           = lo_variant
+    EXCEPTIONS
+      chkv_not_exists = 1
+      missing_parameter = 2
+      OTHERS          = 3 ).
+  IF sy-subrc <> 0.
+    ev_subrc   = sy-subrc.
+    ev_message = |Check variant { lv_variant } not found (global SCI variant expected)|.
+    RETURN.
+  ENDIF.
+
+  " 3. transient inspection: create -> set -> save -> run local
+  lv_run_name = |ZMCP{ sy-uname(8) }|.
+  cl_ci_inspection=>create(
+    EXPORTING
+      p_user           = sy-uname
+      p_name           = lv_run_name
+    RECEIVING
+      p_ref            = lo_insp
+    EXCEPTIONS
+      locked           = 1
+      error_in_enqueue = 2
+      not_authorized   = 3
+      OTHERS           = 4 ).
+  IF sy-subrc <> 0.
+    ev_subrc   = sy-subrc.
+    ev_message = |cl_ci_inspection=>create failed (sy-subrc={ sy-subrc })|.
+    RETURN.
+  ENDIF.
+
+  lo_insp->set(
+    p_chkv = lo_variant
+    p_objs = lo_set ).
+
+  lo_insp->save(
+    EXCEPTIONS
+      missing_information = 1
+      insp_no_name        = 2
+      not_enqueued        = 3
+      OTHERS              = 4 ).
+  IF sy-subrc <> 0.
+    ev_subrc   = sy-subrc.
+    ev_message = |inspection save failed (sy-subrc={ sy-subrc })|.
+    RETURN.
+  ENDIF.
+
+  lo_insp->run(
+    EXPORTING
+      p_howtorun            = 'L'   " local, synchronous
+    EXCEPTIONS
+      invalid_check_version = 1
+      OTHERS                = 2 ).
+  IF sy-subrc <> 0.
+    ev_subrc   = sy-subrc.
+    ev_message = |inspection run failed (sy-subrc={ sy-subrc })|.
+  ELSE.
+    " 4. collect findings
+    lo_insp->plain_list( IMPORTING p_list = lt_list ).
+
+    LOOP AT lt_list ASSIGNING FIELD-SYMBOL(<ls_list>).
+      CLEAR ls_finding.
+      ls_finding-objtype = <ls_list>-objtype.
+      ls_finding-objname = <ls_list>-objname.
+      ls_finding-test    = <ls_list>-test.
+      ls_finding-code    = <ls_list>-code.
+      ls_finding-kind    = <ls_list>-kind.
+      ls_finding-line    = <ls_list>-line.
+      ls_finding-text    = <ls_list>-text.
+      APPEND ls_finding TO lt_findings.
+    ENDLOOP.
+
+    ls_out-findings      = lt_findings.
+    ls_out-finding_count = lines( lt_findings ).
+    ls_out-variant       = lv_variant.
+
+    ev_subrc   = 0.
+    ev_message = |{ ls_out-finding_count } finding(s) from variant { lv_variant }|.
+    ev_result  = /ui2/cl_json=>serialize( data = ls_out ).
+  ENDIF.
+
+  " 5. cleanup transient artifacts (best effort)
+  TRY.
+      lo_insp->delete( EXCEPTIONS OTHERS = 1 ).
+      lo_set->delete( EXCEPTIONS OTHERS = 1 ).
+    CATCH cx_root.                                     "#EC NO_HANDLER
+  ENDTRY.
 
 ENDFORM.

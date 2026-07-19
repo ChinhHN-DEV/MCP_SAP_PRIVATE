@@ -1,9 +1,9 @@
 # ABAP helpers for the MCP-RFC bridge
 
-Two remote-enabled function modules that run *inside* SAP and expose, over RFC,
+Remote-enabled function modules that run *inside* SAP and expose, over RFC,
 capabilities that no standard RFC FM offers (screens, GUI status, syntax check,
-activation, CDS source, ABAP Unit, text elements). The bridge calls them and
-converts JSON ⇄ ABAP.
+activation, CDS source, ABAP Unit, ATC, text elements, DDIC maintenance). The
+bridge calls them and converts JSON ⇄ ABAP.
 
 Install these on **any** SAP system you want the bridge to drive — that is how
 you reuse the toolset across projects.
@@ -12,8 +12,14 @@ you reuse the toolset across projects.
 |------|-----------------|---------|
 | `zmcp_adt_dispatch.abap` | `ZMCP_ADT_DISPATCH` | Dynpro, GUI status, syntax check, activate, read CDS, unit tests, ATC |
 | `zmcp_adt_textpool.abap` | `ZMCP_ADT_TEXTPOOL` | Read/write program text elements |
+| `zmcp_adt_ddic_tabl.abap` | `ZMCP_ADT_DDIC_TABL` | Create/update/delete tables & structures |
+| `zmcp_adt_ddic_dtel.abap` | `ZMCP_ADT_DDIC_DTEL` | Create/update/delete data elements |
+| `zmcp_adt_ddic_doma.abap` | `ZMCP_ADT_DDIC_DOMA` | Create/update/delete domains |
+| `zmcp_adt_ddic_activate.abap` | `ZMCP_ADT_DDIC_ACTIVATE` | Activate staged DDIC objects |
 
-Both live in function group **`ZMCP_ADT_UTILS`**.
+All live in function group **`ZMCP_ADT_UTILS`**. The four DDIC FMs are adapted
+from [superclaude-for-sap](https://github.com/babamba2/superclaude-for-sap)
+(MIT) and drive `sap_write_ddic` / `sap_delete_ddic` / `sap_activate_ddic`.
 
 ## Dependency
 `/ui2/cl_json` (SAP_UI technology component) — present on S/4HANA and on ECC
@@ -36,7 +42,13 @@ your own converter.
    - Exporting: `EV_SUBRC TYPE STRING`, `EV_MESSAGE TYPE STRING`,
      `EV_RESULT TYPE STRING`  ← note: EV_SUBRC is STRING here
    - Paste the body from `zmcp_adt_textpool.abap`. Activate.
-4. Assign to a transport (or `$TMP` for a sandbox) and activate the group.
+4. **Create the four DDIC function modules** (same group, each
+   **Remote-Enabled**), interfaces as documented in the `*"` comment block at
+   the top of each `zmcp_adt_ddic_*.abap` file (IMPORTING IV_ACTION/IV_NAME/
+   IV_DEVCLASS/IV_TRANSPORT/IV_PAYLOAD_JSON → EXPORTING EV_SUBRC(I)/
+   EV_MESSAGE/EV_RESULT; the ACTIVATE FM takes IV_TYPE/IV_NAME). Paste each
+   body, activate.
+5. Assign to a transport (or `$TMP` for a sandbox) and activate the group.
 
 > Updating an existing install: paste the whole body over the current FM source
 > and re-activate — `zmcp_adt_dispatch.abap` already includes the original
@@ -58,7 +70,7 @@ Input `IV_PARAMS` is a JSON string; output `EV_RESULT` is JSON.
 | `ACTIVATE`      | W | `{"objects":[{"type","name"}]}` | `RS_WORKING_OBJECTS_ACTIVATE` |
 | `READ_DDLS`     | R | `{"name","state"}` | `SELECT … FROM DDDDLSRC` |
 | `RUN_UNIT_TESTS`| R | `{"class"}` | `CL_AUCV_TEST_RUNNER_STANDARD` |
-| `ATC_CHECK`     | R | `{"object_type","object_name","variant"}` | `CL_SATC_API_FACTORY` (**stub**) |
+| `ATC_CHECK`     | R | `{"object_type","object_name","variant"}` | Code Inspector engine (`CL_CI_*`) |
 
 ## `ZMCP_ADT_TEXTPOOL` actions
 
@@ -72,9 +84,17 @@ Input `IV_PARAMS` is a JSON string; output `EV_RESULT` is JSON.
 
 ## Notes / caveats
 
-* **`ATC_CHECK` ships as a stub** (returns "not implemented"). ATC's programmatic
-  API is release-specific — fill in `FORM atc_check` with `CL_SATC_API_FACTORY`
-  for your system.
+* **`ATC_CHECK`** runs the Code Inspector engine (`CL_CI_OBJECTSET` /
+  `CL_CI_CHECKVARIANT` / `CL_CI_INSPECTION` — the engine ATC runs on) with a
+  GLOBAL SCI check variant (`variant`, default `DEFAULT`). A transient
+  inspection is created, run locally, read, and deleted. [Unverified on DS4 —
+  syntax-check on paste; adjust per SE24 if CL_CI_* signatures differ.]
+* **DDIC FMs**: CREATE/UPDATE stage objects INACTIVE
+  (`RS_CORR_INSERT` → `DDIF_*_PUT` → `TR_RECORD_OBJ_CHANGE_TO_REQ`);
+  activate via `ZMCP_ADT_DDIC_ACTIVATE` (`DDIF_*_ACTIVATE`). DELETE uses
+  `RS_DD_DELETE_OBJ`. Structures = `TABL` with `DD02V-TABCLASS='INTTAB'`.
+  TABL activation rc=4 usually means sparse DD03P attributes (see header
+  note in `zmcp_adt_ddic_tabl.abap`).
 * **`RUN_UNIT_TESTS`** uses `CL_AUCV_TEST_RUNNER_STANDARD`; verify the method
   signatures in SE24 if it does not compile on your release.
 * All write actions are additionally gated on the Python side by

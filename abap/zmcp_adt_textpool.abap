@@ -20,7 +20,7 @@ FUNCTION zmcp_adt_textpool.
 *   WRITE_INACTIVE  - Stage text pool inactive (INSERT TEXTPOOL with STATE 'I');
 *                     program activation promotes the inactive pool to active.
 *                     Use this when registering many text elements before the
-*                     parent program is activated — they all go live together
+*                     parent program is activated - they all go live together
 *                     with the next program activation.
 *
 * Text pool rows JSON format:
@@ -95,7 +95,7 @@ FUNCTION zmcp_adt_textpool.
 * activation promotes it to STATE 'A' together with the program's other
 * inactive artefacts. This is the correct pattern when registering many
 * text elements on a freshly-created program before its first activation
-* — it keeps every type (R/I/S/H) in sync with the program lifecycle.
+* - it keeps every type (R/I/S/H) in sync with the program lifecycle.
           IF iv_textpool_json IS INITIAL.
             ev_subrc = 4.
             ev_message = 'IV_TEXTPOOL_JSON is required for WRITE_INACTIVE action'.

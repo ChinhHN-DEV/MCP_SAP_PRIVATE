@@ -854,3 +854,121 @@ def run_rfc(function_name: str, params: dict | None = None) -> dict:
     _require_write()
     _check_fm_allowed(function_name)
     return get_client().call(function_name.upper(), **(params or {}))
+
+
+# ---------------------------------------------------------------------------
+# DDIC create/update/delete via user-installed ZMCP_ADT_DDIC_* FMs
+# (group ZMCP_ADT_UTILS, adapted from superclaude-for-sap, see abap/).
+# Protocol: IV_ACTION/IV_NAME/IV_DEVCLASS/IV_TRANSPORT/IV_PAYLOAD_JSON
+#           -> EV_SUBRC(i) / EV_MESSAGE / EV_RESULT(JSON).
+# ---------------------------------------------------------------------------
+_DDIC_FMS = {
+    "TABL": "ZMCP_ADT_DDIC_TABL",   # tables AND structures (DD02V-TABCLASS)
+    "DTEL": "ZMCP_ADT_DDIC_DTEL",
+    "DOMA": "ZMCP_ADT_DDIC_DOMA",
+}
+_DDIC_ACTIVATE_FM = "ZMCP_ADT_DDIC_ACTIVATE"
+
+
+def _check_devclass_allowed(devclass: str) -> None:
+    """Apply the SAP_ALLOWED_PACKAGES whitelist to an explicit target package
+    (DDIC objects carry their package as a parameter, unlike programs)."""
+    raw = (os.getenv("SAP_ALLOWED_PACKAGES") or "").strip()
+    if not raw:
+        return
+    patterns = [p.strip().upper() for p in raw.split(",") if p.strip()]
+    pkg = (devclass or "$TMP").upper()
+    if not any(fnmatch.fnmatch(pkg, pat) for pat in patterns):
+        raise SapConnectionError(
+            f"Writing to package {pkg} is not allowed. SAP_ALLOWED_PACKAGES "
+            f"permits only: {', '.join(patterns)}"
+        )
+
+
+def _ddic_fm_for(kind: str) -> str:
+    k = (kind or "").upper()
+    if k not in _DDIC_FMS:
+        raise SapConnectionError(
+            f"Unknown DDIC kind '{kind}'. Use TABL (tables/structures), "
+            f"DTEL (data elements) or DOMA (domains)."
+        )
+    return _DDIC_FMS[k]
+
+
+def _ddic_result(fm: str, res: dict) -> dict:
+    subrc = res.get("EV_SUBRC", 0)
+    message = res.get("EV_MESSAGE", "")
+    if subrc != 0:
+        raise SapConnectionError(f"{fm} failed (subrc={subrc}): {message}")
+    raw = res.get("EV_RESULT", "")
+    try:
+        result = json.loads(raw) if raw else None
+    except ValueError:
+        result = raw
+    return {"message": message, "result": result}
+
+
+def ddic_write(
+    kind: str,
+    name: str,
+    payload: dict,
+    devclass: str = "",
+    transport: str = "",
+    update: bool = False,
+) -> dict:
+    """Create or update a DDIC object (staged INACTIVE). Requires
+    SAP_ALLOW_WRITE=true and the ZMCP_ADT_DDIC_* FMs installed.
+
+    payload per kind (uppercase field names, see abap/ headers):
+      TABL: {"dd02v": {...}, "dd03p": [{...}]}  (structure: TABCLASS=INTTAB)
+      DTEL: {"dd04v": {...}}
+      DOMA: {"dd01v": {...}, "dd07v": [{...}]}
+    Activate afterwards with ddic_activate().
+    """
+    _require_write()
+    _check_devclass_allowed(devclass)
+    fm = _ddic_fm_for(kind)
+    res = get_client().call(
+        fm,
+        IV_ACTION="UPDATE" if update else "CREATE",
+        IV_NAME=name.upper(),
+        IV_DEVCLASS=devclass or "",
+        IV_TRANSPORT=transport or "",
+        IV_PAYLOAD_JSON=json.dumps(payload or {}),
+    )
+    out = _ddic_result(fm, res)
+    out.update({"kind": kind.upper(), "name": name.upper(), "state": "inactive"})
+    return out
+
+
+def ddic_delete(kind: str, name: str, transport: str = "") -> dict:
+    """Delete a DDIC object (RS_DD_DELETE_OBJ inside the FM). Guarded."""
+    _require_write()
+    fm = _ddic_fm_for(kind)
+    res = get_client().call(
+        fm,
+        IV_ACTION="DELETE",
+        IV_NAME=name.upper(),
+        IV_DEVCLASS="",
+        IV_TRANSPORT=transport or "",
+        IV_PAYLOAD_JSON="",
+    )
+    out = _ddic_result(fm, res)
+    out.update({"kind": kind.upper(), "name": name.upper()})
+    return out
+
+
+def ddic_activate(kind: str, name: str) -> dict:
+    """Activate an inactive DDIC object staged by ddic_write(). Guarded."""
+    _require_write()
+    k = (kind or "").upper()
+    if k not in _DDIC_FMS:
+        raise SapConnectionError(
+            f"Unknown DDIC kind '{kind}'. Use TABL / DTEL / DOMA."
+        )
+    res = get_client().call(
+        _DDIC_ACTIVATE_FM, IV_TYPE=k, IV_NAME=name.upper()
+    )
+    out = _ddic_result(_DDIC_ACTIVATE_FM, res)
+    out.update({"kind": k, "name": name.upper()})
+    return out
