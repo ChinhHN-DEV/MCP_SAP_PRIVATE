@@ -264,6 +264,32 @@ Or add to your MCP client config:
 }
 ```
 
+## Health check — "is the MCP actually working?"
+
+```powershell
+.\scripts\check-mcp.ps1                     # all profiles, incl. a real sap_ping
+.\scripts\check-mcp.ps1 -ProfileName ds4    # one profile
+.\scripts\check-mcp.ps1 -SkipSap            # local layers only (offline / off-VPN)
+.\scripts\check-mcp.ps1 -Json               # machine-readable
+```
+
+Seven layers, cheapest first — Python → deps (`import pyrfc` the way the bridge
+does it, with the SDK DLL dir registered) → SDK + VC++ runtime → profile config
+→ **MCP `initialize` + `tools/list` over stdio** → `tools/call sap_ping` →
+`claude mcp list`. Exit code 0 = nothing FAILed. Layer 5 is what
+`test_connection.py` cannot tell you: it starts `mcp/server.py` exactly as an MCP
+client does and speaks the protocol. The probe itself is reusable standalone:
+
+```powershell
+python scripts\mcp_probe.py --profile ds4 --call sap_ping
+python scripts\mcp_probe.py --profile ds4 --json
+```
+
+From Claude Code, `/mcp-check` runs the same script and additionally verifies
+that the *current session* has the `mcp__sap-<profile>__*` tools bound. For the
+target-system health check (bridge Z-FMs, ST22 dumps, stale transports) use the
+`sap-doctor` skill instead.
+
 ## Safety
 
 * **Read-only by default.** Keep `SAP_ALLOW_WRITE=false` unless you intend to
